@@ -96,7 +96,7 @@
                 android:layout_alignParentBottom="true"
                 android:layout_marginStart="10dp"
                 android:layout_marginBottom="10dp"
-                android:text="Version 1.3"
+                android:text="Version 1.4"
                 android:textColor="#000000" />
 
             <TextView
@@ -119,7 +119,7 @@
                 android:layout_alignStart="@+id/textView"
                 android:layout_marginStart="0dp"
                 android:layout_marginBottom="5dp"
-                android:text="Android 13"
+                android:text="Android 15"
                 android:textColor="#202020" />
 
         </RelativeLayout>
