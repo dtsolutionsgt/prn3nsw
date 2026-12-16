@@ -266,7 +266,7 @@ public class MainActivity extends AppCompatActivity {
         try {
                 if (conTest()) {
                     toast("USB Opened");
-                ss="To koukas\n ty\n chytroline!\n\n";
+                ss="123";
                 PrintfData(ss.getBytes("GBK"));
 
                 Handler mtimer = new Handler();
