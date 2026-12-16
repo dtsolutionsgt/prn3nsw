@@ -1,4 +1,4 @@
-package com.dts.prn3nsw;
+package com.dts.prn3nswprint;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -7,23 +7,16 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
-import android.widget.ImageView;
-import android.widget.ListView;
 import android.widget.RelativeLayout;
-import android.widget.Spinner;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
-import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 
 public class MainActivity extends AppCompatActivity {
@@ -59,7 +52,7 @@ public class MainActivity extends AppCompatActivity {
             Runnable mrunner=new Runnable() {
                 @Override
                 public void run() {
-                    procesaArchivos();
+                   procesaArchivos();
                 }
             };
             mtimer.postDelayed(mrunner,500);
@@ -92,10 +85,10 @@ public class MainActivity extends AppCompatActivity {
 
             for (int i = 0; i < files.length; i++) {
                 fname=files[i].getName();
-                if (fname.indexOf("comanda")==0) {
+                if (fname.indexOf("print")==0) {
                     if (fname.indexOf(".txt")>=0) {
-                         item=new clsComanda(MainActivity.this);
-                         if (item.cargar(fname)) items.add(item);
+                        item=new clsComanda(MainActivity.this);
+                        if (item.cargar(fname)) items.add(item);
                     }
                 }
             }
@@ -132,8 +125,7 @@ public class MainActivity extends AppCompatActivity {
             if (errcnt==0) {
                 toast("Impresion completa");finish();
             } else {
-                ss="Ocurrio un error :\n"+err+"\nSin impresion : "+errcnt+" / "+items.size();
-                msgclose(ss);
+                msgclose("Ocurrio un error :\n"+err);
             }
 
         } catch (Exception e) {
@@ -147,13 +139,13 @@ public class MainActivity extends AppCompatActivity {
     //region Aux
 
     private void toast(String msg) {
-        Toast toast= Toast.makeText(getApplicationContext(),msg, Toast.LENGTH_SHORT);
+        Toast toast= Toast.makeText(this,msg, Toast.LENGTH_SHORT);
         toast.setGravity(Gravity.CENTER, 0, 0);
         toast.show();
     }
 
     private void toastlong(String msg) {
-        Toast toast= Toast.makeText(getApplicationContext(),msg, Toast.LENGTH_LONG);
+        Toast toast= Toast.makeText(this,msg, Toast.LENGTH_LONG);
         toast.setGravity(Gravity.CENTER, 0, 0);
         toast.show();
     }
@@ -186,7 +178,7 @@ public class MainActivity extends AppCompatActivity {
 
             AlertDialog.Builder dialog = new AlertDialog.Builder(this);
 
-            dialog.setTitle("Impresion 3nStar");
+            dialog.setTitle(item.nombre);
             dialog.setMessage(msg);
             dialog.setCancelable(false);
 

@@ -11,7 +11,7 @@
         android:layout_width="500dp"
         android:layout_height="400dp"
         android:layout_centerInParent="true"
-        android:background="#FFFFFF">
+        android:background="#D0F0E0">
 
         <RelativeLayout
             android:layout_width="match_parent"

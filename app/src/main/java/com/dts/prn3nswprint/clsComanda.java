@@ -1,4 +1,4 @@
-package com.dts.prn3nsw;
+package com.dts.prn3nswprint;
 
 import android.content.Context;
 import android.os.Environment;
@@ -73,7 +73,8 @@ class clsComanda {
         boolean connected;
 
         error="";
-        ps="\n\n"+nombre+"\n\n";
+        //ps="\n\n"+nombre+"\n\n";
+        ps=" ";
 
         try {
             mSockManager=new Socketmanager(cont);
