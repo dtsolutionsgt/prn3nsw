@@ -74,6 +74,7 @@ class clsComanda {
 
         error="";
         //ps="\n\n"+nombre+"\n\n";
+
         ps=" ";
 
         try {
