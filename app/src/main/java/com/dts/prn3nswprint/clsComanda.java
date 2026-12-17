@@ -19,7 +19,7 @@ class clsComanda {
 
     private String filename;
 
-    private byte SendCut[]={0x0a,0x0a,0x1d,0x56,0x01};
+    private static final String PAPER_CUT = "\u001DV\u0001";
     private byte SendCash[]={0x1b,0x70,0x00,0x1e,(byte)0xff,0x00};
 
     public clsComanda(Context context) {
@@ -89,7 +89,7 @@ class clsComanda {
                 ps+=lines.get(i)+"\n";
             }
 
-            ps=ps+((char) SendCut[0])+((char) SendCut[1])+((char) SendCut[2])+((char) SendCut[3])+((char) SendCut[4]);
+            ps += "\n\n\n\n" + PAPER_CUT;
 
             printData(ps.getBytes("GBK"));
 
