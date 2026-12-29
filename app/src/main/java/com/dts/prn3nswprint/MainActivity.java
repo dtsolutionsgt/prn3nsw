@@ -5,136 +5,179 @@ import androidx.core.app.ActivityCompat;
 
 import android.Manifest;
 import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.RelativeLayout;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
-import java.util.ArrayList;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
-    private RelativeLayout rel1;
+    private static final String APPLY_INVOICE_COPIES = "aplicarCopiasFactura";
+    private static final String INVOICE_FILE = "print.txt";
 
-    private  ArrayList<clsComanda> items= new ArrayList<clsComanda>();
-    private clsComanda item;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable finishActivity = this::finish;
+    private final ExecutorService printExecutor = Executors.newSingleThreadExecutor();
+    private final ArrayDeque<Boolean> requestsAwaitingStorage = new ArrayDeque<>();
+    private final ArrayDeque<PrintRequest> requests = new ArrayDeque<>();
 
-    private Socketmanager mSockManager;
-    private Runnable mUpdate;
-    private Handler mHandler;
-
-    private String err;
-    private int errcnt;
+    private boolean storageReady;
+    private boolean processingRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        receivePrintRequest(getIntent());
         grantPermissions();
     }
 
-    private void startApplication() {
-        try {
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        receivePrintRequest(intent);
+    }
 
-            rel1 = findViewById(R.id.relProgress);
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        printExecutor.shutdown();
+        super.onDestroy();
+    }
 
-            mSockManager=new Socketmanager(MainActivity.this);
-
-            Handler mtimer = new Handler();
-            Runnable mrunner=new Runnable() {
-                @Override
-                public void run() {
-                   procesaArchivos();
-                }
-            };
-            mtimer.postDelayed(mrunner,500);
-
-        } catch (Exception e) {
-            toastlong(new Object(){}.getClass().getEnclosingMethod().getName()+" . " +e.getMessage());
+    private void receivePrintRequest(Intent intent) {
+        boolean applyCopies = intent.getBooleanExtra(APPLY_INVOICE_COPIES, false);
+        if (storageReady) {
+            enqueuePrintRequest(applyCopies);
+        } else {
+            requestsAwaitingStorage.add(applyCopies);
         }
     }
 
-    //region Events
+    private void startApplication() {
+        storageReady = true;
+        while (!requestsAwaitingStorage.isEmpty()) {
+            enqueuePrintRequest(requestsAwaitingStorage.remove());
+        }
+    }
+
+    private void enqueuePrintRequest(boolean applyCopies) {
+        handler.removeCallbacks(finishActivity);
+        File directory = Environment.getExternalStorageDirectory();
+        int copies = readInvoiceCopies(applyCopies, new File(directory, "imprfact.txt"));
+        requests.add(new PrintRequest(directory, applyCopies, copies));
+        startNextRequest();
+    }
+
+    private void startNextRequest() {
+        if (processingRequest || requests.isEmpty() || isFinishing()) return;
+
+        processingRequest = true;
+        PrintRequest request = requests.remove();
+        printExecutor.execute(() -> processPrint(request));
+    }
 
     public void doExit(View view) {
         finish();
     }
 
-    //endregion
-
-    //region Main
-
-    private void procesaArchivos() {
-        String fname,sn="",path;
-        ArrayList<String> names= new ArrayList<String>();
-
-        path = Environment.getExternalStorageDirectory().toString();
-        items.clear();
+    private void processPrint(PrintRequest request) {
+        String failedDocument = null;
+        String error = null;
+        boolean printed = false;
 
         try {
-            File directory = new File(path);
-            File[] files = directory.listFiles();
+            File[] files = request.directory.listFiles(file -> file.isFile()
+                    && file.getName().startsWith("print") && file.getName().contains(".txt"));
+            if (files == null) {
+                error = "No se pudo leer la carpeta de impresión.";
+            } else {
+                for (File file : files) {
+                    clsComanda document = new clsComanda(this);
+                    if (!document.cargar(file.getName())) continue;
 
-            for (int i = 0; i < files.length; i++) {
-                fname=files[i].getName();
-                if (fname.indexOf("print")==0) {
-                    if (fname.indexOf(".txt")>=0) {
-                        item=new clsComanda(MainActivity.this);
-                        if (item.cargar(fname)) items.add(item);
+                    boolean invoiceCopies = request.applyCopies && INVOICE_FILE.equals(file.getName());
+                    if (document.print(invoiceCopies ? request.copies : 1, invoiceCopies)) {
+                        printed = true;
+                    } else {
+                        failedDocument = document.nombre;
+                        error = document.error;
                     }
                 }
             }
+        } catch (RuntimeException e) {
+            error = "No se pudo procesar la solicitud de impresión.";
+        }
 
-            if (items.size()>0) {
-                processPrint();
+        String title = failedDocument;
+        String message = error;
+        boolean showSuccess = printed;
+        handler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (message != null) {
+                showPrintError(title, message);
             } else {
-                finish();
-                //msgclose("No existen documentos pendientes de impresión");
+                if (showSuccess) toast("Impresión completa");
+                completeRequest();
             }
-        } catch (Exception e) {
-            toastlong(new Object(){}.getClass().getEnclosingMethod().getName()+" . "+e.getMessage());
+        });
+    }
+
+    private void completeRequest() {
+        processingRequest = false;
+        if (requests.isEmpty()) {
+            handler.postDelayed(finishActivity, 300);
+        } else {
+            startNextRequest();
         }
     }
 
-    private void processPrint() {
-        String ss;
+    static int readInvoiceCopies(boolean applyCopies, File file) {
+        if (!applyCopies) return 1;
 
-        try {
-
-            err="";errcnt=0;
-            for (int i = 0; i < items.size(); i++) {
-
-                item=items.get(i);
-                if (!item.print()) {
-                    err=item.error;errcnt++;
-                }
-
-                try {
-                    Thread.sleep(500);
-                } catch (Exception ee) {}
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            int copies = 0;
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String value = line.trim();
+                if (value.isEmpty()) continue;
+                if (copies != 0) return 1;
+                copies = Integer.parseInt(value);
+                if (copies < 1 || copies > 5) return 1;
             }
-
-            if (errcnt==0) {
-                toast("Impresion completa");finish();
-            } else {
-                msgclose("Ocurrio un error :\n"+err);
-            }
-
-        } catch (Exception e) {
-            msgclose(e.getMessage());
+            return copies == 0 ? 1 : copies;
+        } catch (IOException | NumberFormatException | SecurityException e) {
+            return 1;
         }
-
     }
 
-    //endregion
+    private static final class PrintRequest {
+        final File directory;
+        final boolean applyCopies;
+        final int copies;
+
+        PrintRequest(File directory, boolean applyCopies, int copies) {
+            this.directory = directory;
+            this.applyCopies = applyCopies;
+            this.copies = copies;
+        }
+    }
 
     //region Aux
 
@@ -152,49 +195,14 @@ public class MainActivity extends AppCompatActivity {
 
     //endregion
 
-    //region Dialogs
-
-    private void msgbox(String msg) {
-        try {
-
-            AlertDialog.Builder dialog = new AlertDialog.Builder(this);
-
-            dialog.setTitle("Impresion 3nStar");
-            dialog.setMessage(msg);
-            dialog.setCancelable(false);
-
-            dialog.setNeutralButton("OK", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface dialog, int which) {}
-            });
-            dialog.show();
-
-        } catch (Exception ex) {
-            toast(ex.getMessage());
-        }
+    private void showPrintError(String title, String message) {
+        new AlertDialog.Builder(this)
+                .setTitle(title == null ? "Impresión 3nStar" : title)
+                .setMessage(message)
+                .setCancelable(false)
+                .setNeutralButton("OK", (dialog, which) -> completeRequest())
+                .show();
     }
-
-    private void msgclose(String msg) {
-        try {
-
-            AlertDialog.Builder dialog = new AlertDialog.Builder(this);
-
-            dialog.setTitle(item.nombre);
-            dialog.setMessage(msg);
-            dialog.setCancelable(false);
-
-            dialog.setNeutralButton("OK", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface dialog, int which) {
-                    finish();
-                }
-            });
-            dialog.show();
-
-        } catch (Exception ex) {
-            toast(ex.getMessage());
-        }
-    }
-
-    //endregion
 
     //region Permission
 

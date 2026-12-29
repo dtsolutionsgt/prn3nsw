@@ -18,6 +18,7 @@
         android:theme="@style/Theme.Prn3nsw">
         <activity
             android:name="com.dts.prn3nswprint.MainActivity"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.AppCompat.Transparent.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

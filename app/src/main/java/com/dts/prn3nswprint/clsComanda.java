@@ -18,10 +18,10 @@ class clsComanda {
     public String tipo,nombre,IP,error;
     public ArrayList<String> lines= new ArrayList<String>();
 
-    private Context cont;
-    private Socketmanager mSockManager;
-
-    private String filename;
+    private final Context cont;
+    private File printFile;
+    private long loadedLength;
+    private long loadedModifiedTime;
 
     private static final String PAPER_CUT = "\u001DV\u0001";
     private static final String LOGO_PATH = "mPosFotos/mposlogo.png";
@@ -29,86 +29,80 @@ class clsComanda {
     private static final int PRINT_WIDTH = 576;
     private static final int MAX_LOGO_WIDTH = 384;
     private static final int MAX_LOGO_HEIGHT = 192;
-
-    private byte SendCash[]={0x1b,0x70,0x00,0x1e,(byte)0xff,0x00};
+    private static final byte[] OPEN_DRAWER = {0x1b, 0x70, 0x00, 0x1e, (byte) 0xff, 0x00};
 
     public clsComanda(Context context) {
-        cont=context;
+        cont = context;
     }
 
-    //region Public
-
     public boolean cargar(String fname) {
-        BufferedReader br=null;
-        FileReader fr;
-        String line;
-        int ii=0;
-
+        printFile = new File(Environment.getExternalStorageDirectory(), fname);
+        loadedLength = printFile.length();
+        loadedModifiedTime = printFile.lastModified();
         lines.clear();
 
-        try {
-            filename=Environment.getExternalStorageDirectory().toString()+"/"+fname;
-            File file = new File(filename);
+        try (BufferedReader reader = new BufferedReader(new FileReader(printFile))) {
+            tipo = reader.readLine();
+            nombre = reader.readLine();
+            IP = reader.readLine();
+            if (IP == null) return false;
 
-            fr=new FileReader(file);
-            br = new BufferedReader(fr);
-
-            while ((line = br.readLine()) != null) {
-
-                if (ii==0) {
-                    tipo =line;
-                } else if (ii==1) {
-                    nombre =line;
-                } else if (ii==2) {
-                    IP=line;
-                } else {
-                    lines.add(line);
-                }
-                ii++;
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lines.add(line);
             }
-            fr.close();
-            br.close();
-
-            return true;
-        } catch (Exception e) {
-            try {
-                br.close();
-            } catch (IOException ee) {}
+            return isCurrentPrintFile();
+        } catch (IOException | SecurityException e) {
             return false;
         }
     }
 
-    public boolean print() {
-        boolean connected;
-
-        error="";
-
+    public boolean print(int copies, boolean openDrawer) {
+        Socketmanager socket = new Socketmanager(cont);
+        socket.mstrIp = IP;
+        int sent = 0;
         try {
-            mSockManager=new Socketmanager(cont);
-
-            connected=connect();
-            if (!connected) connected=connect();
-            if (!connected) connected=connect();
-            if (!connected) return false;
-
-            printData(buildPrintData());
-
-            try {
-                File file = new File(filename);
-                file.delete();
-            } catch (Exception e) {
-                error = "No se logro borrar archivo de impresion. La impresion se va a repetir.";return false;
+            byte[] document = buildPrintData();
+            boolean connected = false;
+            for (int attempt = 0; attempt < 3 && !connected; attempt++) {
+                connected = socket.connect();
+            }
+            if (!connected) {
+                error = "No se pudo conectar a la impresora " + IP + ".";
+                return false;
             }
 
+            while (sent < copies && socket.write(document)) {
+                sent++;
+            }
+            if (sent < copies) {
+                error = "No se pudo enviar el ejemplar " + (sent + 1) + " de " + copies + ".";
+                return false;
+            }
+
+            boolean drawerSent = !openDrawer || socket.write(OPEN_DRAWER);
+            if (isCurrentPrintFile() && !printFile.delete()) {
+                error = "Se enviaron los ejemplares, pero no se pudo borrar el archivo de impresión.";
+                if (!drawerSent) error += " Tampoco se pudo enviar la orden de apertura de gaveta.";
+                return false;
+            }
+            if (!drawerSent) {
+                error = "Se enviaron los ejemplares, pero no se pudo enviar la orden de apertura de gaveta.";
+                return false;
+            }
             return true;
-        } catch (Exception e) {
-            error = e.getMessage();return false;
+        } catch (IOException | RuntimeException e) {
+            error = e.getMessage() == null ? "Error de impresión por Ethernet." : e.getMessage();
+            return false;
+        } finally {
+            socket.close();
         }
     }
 
-    //endregion
-
-    //region Private
+    private boolean isCurrentPrintFile() {
+        return printFile.isFile() && printFile.length() == loadedLength
+                && printFile.lastModified() == loadedModifiedTime;
+    }
 
     private byte[] buildPrintData() throws IOException {
         StringBuilder text = new StringBuilder(" ");
@@ -134,7 +128,7 @@ class clsComanda {
     }
 
     private byte[] loadLogo() {
-        File file = new File(new File(filename).getParentFile(), LOGO_PATH);
+        File file = new File(printFile.getParentFile(), LOGO_PATH);
         BitmapFactory.Options options = new BitmapFactory.Options();
 
         try {
@@ -197,39 +191,5 @@ class clsComanda {
         return raster;
     }
 
-    public boolean connect() {
-        mSockManager.mPort=9100;
-        mSockManager.mstrIp=IP;
-        mSockManager.threadconnect();
 
-        try {
-            Thread.sleep(500);
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        if (mSockManager.getIstate()) {
-            return true;
-        } else {
-            error="No se puede conectar al : "+IP;
-            return false;
-        }
-    }
-
-    public boolean printData(byte[]data) {
-        mSockManager.threadconnectwrite(data);
-        try {
-            Thread.sleep(100);
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
-
-        if (mSockManager.getIstate()) {
-            return true;
-        } else {
-            return false;
-        }
-    }
-
-    //endregion
 }
