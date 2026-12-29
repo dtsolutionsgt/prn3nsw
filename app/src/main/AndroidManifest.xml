@@ -23,6 +23,7 @@
         >
         <activity
             android:name="com.dts.prn3nsusb.MainActivity"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.AppCompat.Transparent.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

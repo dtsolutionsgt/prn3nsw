@@ -111,28 +111,27 @@ public class UsbAdmin {
 		if (mConnection==null) return false;else return true;
 	}
 
-	@SuppressLint("NewApi")
-	public boolean sendCommand(byte [] Content) {
-		boolean Result;
-        synchronized (this)  {
-        	int len=-1;
-            if (mConnection != null) {
-				len=mConnection.bulkTransfer(mEndpointIntr, Content, Content.length, 10000);
+	public synchronized boolean sendCommand(byte[] data) {
+		if (mConnection == null) return false;
+
+		int offset = 0;
+		while (offset < data.length) {
+			// Android versions before API 28 truncate bulk transfers above 16 KiB.
+			int length = Math.min(data.length - offset, 16 * 1024);
+			int transferred = mConnection.bulkTransfer(mEndpointIntr, data, offset, length, 10000);
+			if (transferred <= 0) {
+				Log.i(TAG, "USB transfer failed: " + transferred);
+				return false;
 			}
-                
-            if (len<0) {
-            	Result=false;Log.i(TAG,"xxx "+len);
-            }  else {
-            	Result=true;Log.i(TAG,"xxx"+len+"xxxx");
-            }
-        }
-        return Result;
+			offset += transferred;
+		}
+		return true;
 	}
 
 	private final BroadcastReceiver mUsbReceiver = new BroadcastReceiver() {
     	public void onReceive(Context context, Intent intent) {
     		String action = intent.getAction();
-    		if (ACTION_USB_PERMISSION.equals(action)) {
+            if (ACTION_USB_PERMISSION.equals(action) && mConnection == null) {
     			synchronized (this) {
     				UsbDevice device = (UsbDevice)intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
     				if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
@@ -149,6 +148,10 @@ public class UsbAdmin {
             }
         }
     };
+
+    public void unregisterReceiver(Context context) {
+        context.unregisterReceiver(mUsbReceiver);
+    }
 
     public UsbAdmin(Context context) {
     	mUsbManager = (UsbManager)context.getSystemService(Context.USB_SERVICE);
